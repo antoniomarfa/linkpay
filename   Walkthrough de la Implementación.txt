@@ -1,0 +1,100 @@
+Hexagonal Architecture Walkthrough - LinkPay
+We have built a fully compiling, modular Hexagonal Architecture payment gateway project inside the /Users/Antonio_Martinez/Desarrollos/Desarrollo/go/linkpay directory using your package github.com/antoniomarfa/hexatools.
+
+Structure Created
+text
+
+/Users/Antonio_Martinez/Desarrollos/Desarrollo/go/linkpay/
+├── cmd/
+│   └── main.go                         # Bootstrap & HTTP server configuration (Gin)
+├── domain/
+│   ├── payment.go                      # Core entities and Driving/Driven Ports
+│   └── usecase/
+│       └── payment_usecase.go          # Payment service implementation (Core logic)
+├── adapters/
+│   ├── db/
+│   │   └── memory_repository.go        # Thread-safe in-memory storage implementation
+│   ├── gateways/
+│   │   ├── flow.go                     # Flow Gateway adapter using hexatools FlowApi
+│   │   ├── mercadopago.go              # MercadoPago Gateway adapter
+│   │   └── transbank.go                # Transbank Gateway adapter
+│   └── http/
+│       └── payment_handler.go          # HTTP Handlers (Gin) mapped to hexatools error wrappers
+├── go.mod
+└── go.sum
+File Summary
+1. Domain & Business Logic
+payment.go
+: Defines Payment, PaymentStatus, GatewayType, and PaymentResult structures. Exposes interfaces for PaymentGateway, PaymentRepository, and PaymentUseCase to strictly decouple layers.
+payment_usecase.go
+: Implements PaymentUseCase. Standardizes error propagation using github.com/antoniomarfa/hexatools/wrappers (NewValidationErr, NewNonExistentErr).
+2. Infrastructure & Gateways
+flow.go
+: Consumes utils.FlowApi from hexatools. Supports HMAC-SHA256 signature generation and automatic parameter marshaling for Flow's API.
+mercadopago.go
+ & 
+transbank.go
+: Provide modular structures to start transactions and check statuses.
+memory_repository.go
+: A thread-safe, mockable storage implementation for simple runs, ready to be swapped with GORM/Postgres.
+3. Driving Transport & Wiring
+payment_handler.go
+: Manages JSON body binding, query parsing, and webhook captures. Maps hexagonal wrappers directly to clear HTTP status codes (400, 401, 404, 500).
+main.go
+: Boots the application, wires core and adapters, registers hexatools/infrastructure/middleware.CORSMiddleware(), and listens on port 8080.
+How to Test and Run
+Step 1: Run the Server
+In your terminal, execute the program:
+
+bash
+
+go run cmd/main.go
+Step 2: Create a Payment via Flow
+Send a test JSON request using curl:
+
+bash
+
+curl -X POST http://localhost:8080/api/payments \
+     -H "Content-Type: application/json" \
+     -d '{
+       "amount": 15000,
+       "currency": "CLP",
+       "gateway": "flow"
+     }'
+Expected JSON response:
+
+json
+
+{
+  "id": "e67e37de-c827-4c74-8b65-6677fcf5a611",
+  "amount": 15000,
+  "currency": "CLP",
+  "status": "pending",
+  "gateway": "flow",
+  "gateway_reference": "sim_token_e67e37de-c827-4c74-8b65-6677fcf5a611",
+  "payment_url": "https://sandbox.flow.cl/app/pay?token=sim_token_e67e37de-c827-4c74-8b65-6677fcf5a611",
+  "created_at": "2026-05-20T12:30:00-04:00"
+}
+Step 3: Trigger Webhook (Confirmation)
+We can simulate a gateway webhook notification:
+
+bash
+
+curl -X POST "http://localhost:8080/api/payments/webhook/flow?token=sim_token_e67e37de-c827-4c74-8b65-6677fcf5a611"
+Expected JSON response:
+
+json
+
+{
+  "message": "payment confirmed successfully",
+  "payment": {
+    "id": "e67e37de-c827-4c74-8b65-6677fcf5a611",
+    "amount": 15000,
+    "currency": "CLP",
+    "status": "approved",
+    "gateway": "flow",
+    "gateway_reference": "sim_token_e67e37de-c827-4c74-8b65-6677fcf5a611",
+    "payment_url": "https://sandbox.flow.cl/app/pay?token=sim_token_e67e37de-c827-4c74-8b65-6677fcf5a611",
+    "created_at": "2026-05-20T12:30:00-04:00"
+  }
+}
